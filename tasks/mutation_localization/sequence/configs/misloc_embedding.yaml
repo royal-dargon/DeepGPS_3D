@@ -1,0 +1,46 @@
+# WT-Mut pair contrastive fine-tuning v3
+#
+# Key changes vs twin_misloc_v2.yaml:
+#   1. data_dir points to the v3 pair dataset (ref-mut + mut-mut pairs)
+#   2. pair_repr: diff_only  — classification head sees (e_mut - e_wt),
+#      semantically aligned with "did the location change?"
+#   3. pooling: mean  — more robust embedding for variable-length proteins
+#   4. lambda_supcon: 1.0  — SupCon is now the PRIMARY training objective
+#      (applied to individual sequence embeddings with 8-class location labels,
+#       NOT to pair_repr with binary labels as in v2)
+#   5. temperature: 0.07  — unchanged; standard for SupCon
+#   6. oversample_train: true — WeightedRandomSampler keeps class balance
+#      (still needed even with better-balanced data from mut-mut pairs)
+
+# --- Paths ---
+model_path: facebook/esm2_t33_650M_UR50D            # HF model id or a local path
+data_dir:   data/mutation_localization              # dir with shipped split CSVs (misloc pair dataset)
+output_dir: outputs/misloc_embedding
+
+# --- Data ---
+max_length:       1022
+batch_size:       16     # per-GPU; SupCon sees 2×batch_size individual embeddings per step
+grad_accum:       2
+num_workers:      4
+oversample_train: true
+
+# --- Model ---
+pooling:   mean       # mean-pool over non-padding tokens (more robust than CLS for proteins)
+pair_repr: diff_only  # e_mut - e_wt fed to classification head
+dropout:   0.3
+
+# --- Training ---
+epochs:     25        # slightly more epochs since contrastive convergence is slower
+patience:   7         # increased patience for the combined loss
+warmup_pct: 0.1
+grad_clip:  1.0
+
+# --- Optimizer ---
+lr_lora:      1.0e-4
+lr_head:      5.0e-4
+weight_decay: 0.01
+
+# --- Loss ---
+use_class_weight: true   # CrossEntropy class weights to handle residual imbalance
+lambda_supcon:    1.0    # SupCon weight: 1.0 makes contrastive the co-primary objective
+temperature:      0.07   # SupCon temperature (standard for protein embeddings)

@@ -1,0 +1,48 @@
+# V2 baseline + loc — joint (seq_emb, loc_label) conditional diffusion
+#
+# Strategy: clean self-consistent training (no cross-protein), additive fusion,
+# CFG dropout. Inference uses Classifier-Free Guidance with adjustable scale to
+# control how strongly loc_label drives generation away from seq_emb's prior.
+
+# ── Paths ───────────────────────────────────────────────────────────────────
+data_root:        data/mutation_localization/opencell_output   # OpenCell 3D image root (user-supplied; NOT shipped)
+loc_labels_csv:   data/mutation_localization/opencell_loc_labels.csv  # built by build_opencell_loc_labels.py
+pretrained_ckpt:  weights/best_model.pth   # baseline diffusion weight; download via scripts/download_weights.py
+output_dir:       outputs/baseline_loc
+
+# ── Model ──────────────────────────────────────────────────────────────────
+seq_dim:           1280
+loc_emb_dim:        256
+n_loc_classes:        8
+cond_dropout:       0.1
+
+class_drop_prob:   0.15      # CFG dropout probability during training
+
+# ── Data ───────────────────────────────────────────────────────────────────
+target_size:       [64, 144, 144]
+train_gene_ratio:  0.85       # gene-level split
+
+# ── Training ───────────────────────────────────────────────────────────────
+batch_size:        8
+grad_accum_steps:  2
+num_workers:       8
+seed:              42
+
+phase_a_epochs:   5            # freeze UNet, train conditioner
+phase_b_epochs:  10            # additionally unfreeze seq_cond_modules
+patience:         5
+
+lr_conditioner:    2.0e-4
+lr_seq_cond:       5.0e-5
+lr_min:            1.0e-6
+weight_decay:      0.01
+grad_clip:         1.0
+
+# ── Inference (used by inference_v2_testset.py) ────────────────────────────
+guidance_scale:    4.0       # 1=no guidance, 3-5 = moderate, 7+ = aggressive
+noise_steps:    1000
+img_size:       [64, 144, 144]
+
+# ── ESM2 (for inference encoding only) ─────────────────────────────────────
+esm_model_dir:  facebook/esm2_t33_650M_UR50D   # HF model id or a local path
+max_length:     1022

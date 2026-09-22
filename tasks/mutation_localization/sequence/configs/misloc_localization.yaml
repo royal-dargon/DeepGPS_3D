@@ -1,0 +1,68 @@
+# V9 Conditional Localization Predictor — Stage B of two-stage pipeline.
+#
+# Pipeline:
+#   Stage A: V7 binary misloc classifier (reused, AUROC=0.837 on test)
+#   Stage B (this): conditional 8-class predictor for mut_loc, given wt_loc
+#
+# Inference cascade:
+#   p_misloc1 = StageA(wt_seq, mut_seq, mut_pos, llr).sigmoid()
+#   if p_misloc1 < threshold:
+#       mut_loc = wt_loc       # direct copy (most misloc0 samples)
+#   else:
+#       mut_loc = StageB(mut_seq, wt_loc, mut_pos).argmax()
+#
+# V9 architecture (this script's training target):
+#   mut_seq → frozen ESM2 → residues
+#         ├→ mean-pool                 → h_global [1280]
+#         └→ Gaussian attn at mut_pos  → h_local  [1280]
+#   wt_loc →  Embedding(8, 64)         → e_wtloc  [64]
+#   loc_anchor[wt_loc] (learnable)     → a        [1280]
+#   feat = head(cat[h_global, h_local, h_global - a, e_wtloc])
+#   logits = classifier(feat)            [B, 8]
+#
+# Loss:
+#   sample_w = base_w * (4× if misloc1 else 1) * (1.5× if mut_loc ∈ {nuc,cyto} else 1)
+#   L = mean(sample_w * Focal(γ=2)) + 0.05·CenterLoss(nuc,cyto) + 0.10·ConsLoss(misloc0)
+#   ConsLoss: misloc0 samples should put high prob on wt_loc class
+#     L_cons = misloc0_mask · (1 − P(loc=wt_loc))^2
+
+# ── Paths ──
+model_path: facebook/esm2_t33_650M_UR50D            # HF model id or a local path
+pair_dir:   data/mutation_localization              # dir with shipped split CSVs (misloc pair dataset)
+output_dir: outputs/misloc_localization
+
+# ── Data ──
+max_length:  1022
+batch_size:  16        # smaller (V9 uses residues, more memory)
+num_workers: 4
+
+# ── Model ──
+hidden_dim:    1280
+wt_loc_dim:    64
+head_dims:     [768, 384]
+dropout:       0.4
+label_smooth:  0.15
+site_pool_init_sigma: 20.0      # initial Gaussian σ for mut-site attention
+
+# ── Training ──
+epochs:           25
+patience:         6
+lr_head:          3.0e-4
+lr_min:           1.0e-6
+weight_decay:     0.01
+grad_clip:        1.0
+emb_noise_sigma:  0.005
+
+# ── Sampler ──
+sampler_mode:    sqrt_inverse
+nuc_cyto_boost:  1.5             # extra sample-weight in WeightedRandomSampler
+misloc1_boost_sampler: 3.0       # up-weight misloc1 in the sampler (raise exposure rate)
+
+# ── Loss ──
+focal_gamma:        2.0
+focal_alpha:        sqrt_inverse
+sample_w_misloc1:   4.0          # x misloc1 in the loss
+sample_w_nuc_cyto:  1.5          # x nucleus/cytoplasm in the loss
+center_loss_weight: 0.05
+center_loss_feat_dim: 384
+consistency_weight: 0.10         # L_cons on misloc0 samples

@@ -1,0 +1,56 @@
+# V7: Frozen ESM2 + eSIG-Net Module II — Calibrated BCE Discriminator
+#
+# Root-cause fixes (from training log analysis):
+#   1. ESM2 FROZEN (LoRA removed): LoRA overfit to train genes, caused val collapse.
+#      Val sensitivity fixed at 0.705 for 5 epochs = site encoding, not learned LoRA.
+#      0 gene overlap train/val/test: LoRA cannot generalize across genes on 1791 pairs.
+#   2. Label smoothing (0.15): prevents logit scale inflation (BCE kept growing
+#      even when ranking improved — unconstrained scale growth with frozen-target BCE).
+#   3. Small discriminator (656->128->1): 1791 pairs with large model = overfitting.
+#   4. Early stop on val_auprc (not val_auroc): AUPRC degrades when sensitivity
+#      collapses; AUROC does not. AUPRC catches calibration collapse earlier.
+#
+# Architecture:
+#   Frozen ESM2 → h_wt, h_mut, residues (no gradients)
+#   seq_proj(h_mut/h_wt) → delta_proj [256], abs_delta [256]
+#   site_mlp(|res_mut - res_wt|_site) → e_site [128]
+#   llr_enc(llr) → e_llr [16]
+#   disc([delta_proj, abs_delta, e_site, e_llr]) → Linear(656→128) → Linear(128→1)
+#   BCE(logit, soft_label)  soft_label = 0.925 for misloc1, 0.075 for misloc0
+
+# ── Paths ──
+model_path: facebook/esm2_t33_650M_UR50D            # HF model id or a local path
+pair_dir:   data/mutation_localization              # dir with shipped split CSVs (misloc pair dataset)
+llr_path:   data/mutation_localization/llr_scores.csv  # per-variant LLR scores CSV
+output_dir: outputs/misloc_binary
+
+# ── Data ──
+max_length:  1022
+batch_size:  32
+grad_accum:  1    # no accumulation needed: discriminator is small, frozen backbone
+num_workers: 4
+
+# ── Model (NO LoRA — frozen ESM2) ──
+proj_dim:     256
+site_dim:     128
+llr_dim:      16
+dropout:      0.4   # stronger dropout for small dataset
+site_dropout: 0.3   # lighter site dropout (site encoding is primary signal)
+
+# ── Training ──
+epochs:    40
+patience:  8    # early stopping on val_misloc_auprc
+grad_clip: 1.0  # standard gradient clipping
+
+# ── Optimizer (discriminator only) ──
+lr_adapter:   3.0e-4   # single learning rate for discriminator
+lr_min:       1.0e-6
+weight_decay: 0.01
+
+# ── Loss ──
+# BCE(logit, soft_label) — label smoothing prevents logit scale inflation
+misloc_pos_weight: 3.0
+label_smoothing:   0.15   # soft targets: misloc1→0.925, misloc0→0.075
+
+# ── Regularization ──
+emb_noise_sigma: 0.005   # mild Gaussian noise on frozen embeddings

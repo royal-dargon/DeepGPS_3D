@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# Environments
+.venv/
+venv/
+.conda/
+
+# Model weights (download from Hugging Face; do not commit)
+weights/
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+
+# Outputs / logs
+outputs/
+output/
+logs/
+*.log
+runs/
+wandb/
+
+# Large raw / processed data (users generate these locally)
+data/raw_data/
+data/process_data/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

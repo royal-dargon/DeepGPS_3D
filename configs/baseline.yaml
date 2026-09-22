@@ -1,0 +1,62 @@
+# DeepGPS-3D baseline configuration
+#
+# These values mirror src/config.py. Paths default to locations relative to the
+# repository root and can be overridden with environment variables:
+#   DEEPGPS3D_DATA_ROOT, DEEPGPS3D_MODELS_PATH, DEEPGPS3D_RESULTS_PATH,
+#   DEEPGPS3D_CHECKPOINT
+# This file documents the configuration; the training/eval scripts read
+# src/config.py directly.
+
+paths:
+  # Processed per-protein data (nuc/pro/mask npy + ESM embeddings).
+  processed_data_path: data/process_data
+  # Training output directory (checkpoints/ live here).
+  models_path: output/saved_models
+  # Evaluation output directory (also holds train_val_split.csv).
+  results_path: output/results
+  # Protein sequence table and name list.
+  protein_sequence_file: data/opencell_protein_sequence.tsv
+  protein_names_file: all_name.txt
+
+data:
+  target_size: [64, 144, 144]   # depth (Z), height (H), width (W)
+  cellpose_diameter_nuc: 100
+  cellpose_diameter_pro: 100
+
+esm:
+  model_size: large             # -> facebook/esm2_t33_650M_UR50D
+  model_name: facebook/esm2_t33_650M_UR50D
+  embed_dim: 1280
+
+model:
+  diffusion:
+    noise_steps: 1000
+    beta_start: 1.0e-4
+    beta_end: 0.02
+    img_size: [64, 144, 144]
+  unet:
+    in_channels: 2              # noisy protein volume + nucleus condition
+    out_channels: 1
+    time_dim: 256
+    sequence_dim: 1280
+    channels: [32, 64, 128, 256]
+    attention_levels: [false, false, false, true]
+    n_res_blocks: 2
+    n_heads: 8
+
+train:
+  batch_size: 6
+  lr: 1.0e-4
+  epochs: 50
+  save_interval: 3
+  eval_interval: 3
+  grad_accum_steps: 2           # effective batch size = 12
+  seed: 42
+  num_workers: 4
+
+predict:
+  eval_batch_size: 4
+  num_samples: 5
+  guidance_scale: 3.0
+  # Baseline checkpoint (download via scripts/download_weights.py).
+  checkpoint: weights/best_model.pth
